@@ -1227,10 +1227,9 @@ public class FabricUIManager
       }
     } else {
       mPendingReactRevisionMerges.add(surfaceId);
-      // While paused there is no frame callback to merge this revision, so drain it on the UI
-      // thread with the rest of the paused mount work.
+      // While paused, schedule() drains on the UI thread instead of waiting for a frame.
       if (mDispatchUIFrameCallback.isPaused()) {
-        mDispatchUIFrameCallback.schedulePausedMountDrain();
+        mDispatchUIFrameCallback.schedule();
       }
     }
   }
@@ -1741,14 +1740,10 @@ public class FabricUIManager
 
     @Override
     public void onItemsQueued() {
-      // While paused, Choreographer frames are stopped, so drain on the UI thread instead of
-      // letting mount items accumulate until resume.
-      if (mDispatchUIFrameCallback.isPaused()) {
-        mDispatchUIFrameCallback.schedulePausedMountDrain();
-        return;
-      }
-      // Items may be queued from any thread while the DISPATCH_UI frame callback is idle.
-      if (ReactNativeFeatureFlags.disableIdleMountItemFrameCallbackRearmAndroid()) {
+      // While paused, schedule() drains on the UI thread. While resumed, only re-arm if the idle
+      // frame-callback flag is on.
+      if (mDispatchUIFrameCallback.isPaused()
+          || ReactNativeFeatureFlags.disableIdleMountItemFrameCallbackRearmAndroid()) {
         mDispatchUIFrameCallback.schedule();
       }
     }
@@ -1877,7 +1872,11 @@ public class FabricUIManager
     }
 
     private boolean hasPausedWorkPending() {
-      return mMountItemDispatcher.hasPendingItems() || !mPendingReactRevisionMerges.isEmpty();
+      boolean mergesPending =
+          ReactNativeFeatureFlags.enableFabricCommitBranchingMergeOnMainThread()
+              && mBinding != null
+              && !mPendingReactRevisionMerges.isEmpty();
+      return mMountItemDispatcher.hasPendingItems() || mergesPending;
     }
 
     @UiThread

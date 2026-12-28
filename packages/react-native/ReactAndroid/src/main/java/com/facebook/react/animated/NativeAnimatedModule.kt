@@ -203,8 +203,6 @@ public class NativeAnimatedModule(reactContext: ReactApplicationContext) :
 
   @Volatile private var currentBatchNumber: Long = 0
 
-  @Volatile private var hostPaused = false
-
   private var initializedForFabric = false
 
   /**
@@ -245,10 +243,7 @@ public class NativeAnimatedModule(reactContext: ReactApplicationContext) :
   }
 
   override fun onHostResume() {
-    hostPaused = false
     enqueueFrameCallback()
-    // Fabric may have drained mount items while paused without executing these operations.
-    executeQueuedOperations()
   }
 
   private fun addOperation(operation: UIThreadOperation) {
@@ -282,17 +277,6 @@ public class NativeAnimatedModule(reactContext: ReactApplicationContext) :
   // For FabricUIManager only
   @UiThread
   override fun didDispatchMountItems(uiManager: UIManager) {
-    executeQueuedOperations()
-  }
-
-  @UiThread
-  private fun executeQueuedOperations() {
-    // Fabric may still drain mount items while the host is paused. Do not execute queued
-    // animation operations until resume; the frame callback is already stopped in onHostPause.
-    if (hostPaused) {
-      return
-    }
-
     var batchNumber = currentBatchNumber - 1
 
     // TODO T71377544: delete this when the JS method is confirmed safe
@@ -324,7 +308,6 @@ public class NativeAnimatedModule(reactContext: ReactApplicationContext) :
   }
 
   override fun onHostPause() {
-    hostPaused = true
     clearFrameCallback()
   }
 
