@@ -14,6 +14,7 @@
 @interface RCTBackedTextFieldDelegateAdapter (PendingTextInputEdit)
 - (void)invalidatePendingTextInputEdit;
 - (void)schedulePendingTextInputEditWithRange:(NSRange)range replacementText:(NSString *)replacementText;
+- (void)textFieldDidChange;
 @end
 
 #if TARGET_OS_IOS && !TARGET_OS_MACCATALYST && __IPHONE_OS_VERSION_MAX_ALLOWED >= 180400
@@ -264,6 +265,21 @@
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-implementations"
+// `text` is unavailable on RCTBackedTextInputViewProtocol; UIKit still clears fields through setText:.
+- (void)setText:(NSString *)text
+{
+  // Password autofill declines the suggestion by calling `setText:@""`, which does not send
+  // UIControlEventEditingChanged. React Native writes `attributedText`, so this override is
+  // limited to those UIKit clears and does not run for value updates, recycling, or
+  // `secureTextEntry` toggles. Notify the adapter directly so the change is delivered even
+  // when control actions cannot be dispatched.
+  BOOL hadText = self.attributedText.length > 0;
+  [super setText:text];
+  if (hadText && self.attributedText.length == 0) {
+    [_textInputDelegateAdapter textFieldDidChange];
+  }
+}
+
 // Overrides selectedTextRange setter to get notify when selectedTextRange changed.
 - (void)setSelectedTextRange:(UITextRange *)selectedTextRange
 {
