@@ -8,8 +8,6 @@
 #import <React/RCTUITextField.h>
 #import <XCTest/XCTest.h>
 
-#import "RCTTextInputDelegateStub.h"
-
 static NSParagraphStyle *RCTPlaceholderParagraphStyle(RCTUITextField *textField)
 {
   return [textField.attributedPlaceholder attribute:NSParagraphStyleAttributeName atIndex:0 effectiveRange:NULL];
@@ -54,82 +52,6 @@ static NSParagraphStyle *RCTPlaceholderParagraphStyle(RCTUITextField *textField)
   };
 
   XCTAssertEqual(RCTPlaceholderParagraphStyle(textField).alignment, NSTextAlignmentCenter);
-}
-
-- (void)testClearingTextViaSetTextDeliversChange
-{
-  RCTUITextField *textField = [RCTUITextField new];
-  RCTTextInputDelegateStub *delegate = [RCTTextInputDelegateStub new];
-  textField.textInputDelegate = delegate;
-  textField.attributedText = [[NSAttributedString alloc] initWithString:@"StrongPassword1!"];
-
-  XCTAssertEqual(delegate.changeCount, 0);
-
-  // `text` is unavailable on the backed protocol; UIKit still clears via `-[UITextField setText:]`.
-  [(UITextField *)textField setText:@""];
-
-  XCTAssertEqualObjects(textField.attributedText.string, @"");
-  XCTAssertEqual(delegate.changeCount, 1);
-}
-
-- (void)testClearingTextViaSetTextNilDeliversChange
-{
-  RCTUITextField *textField = [RCTUITextField new];
-  RCTTextInputDelegateStub *delegate = [RCTTextInputDelegateStub new];
-  textField.textInputDelegate = delegate;
-  textField.attributedText = [[NSAttributedString alloc] initWithString:@"StrongPassword1!"];
-
-  [(UITextField *)textField setText:nil];
-
-  XCTAssertEqualObjects(textField.attributedText.string, @"");
-  XCTAssertEqual(delegate.changeCount, 1);
-}
-
-- (void)testClearingAlreadyEmptyFieldDoesNotDeliverChange
-{
-  RCTUITextField *textField = [RCTUITextField new];
-  RCTTextInputDelegateStub *delegate = [RCTTextInputDelegateStub new];
-  textField.textInputDelegate = delegate;
-
-  [(UITextField *)textField setText:@""];
-
-  XCTAssertEqual(delegate.changeCount, 0);
-}
-
-- (void)testProgrammaticAttributedTextUpdatesDoNotDeliverChange
-{
-  RCTUITextField *textField = [RCTUITextField new];
-  RCTTextInputDelegateStub *delegate = [RCTTextInputDelegateStub new];
-  textField.textInputDelegate = delegate;
-
-  textField.attributedText = [[NSAttributedString alloc] initWithString:@"value"];
-  XCTAssertEqual(delegate.changeCount, 0);
-
-  textField.attributedText = [[NSAttributedString alloc] initWithString:@"updated"];
-  XCTAssertEqual(delegate.changeCount, 0);
-
-  textField.attributedText = [[NSAttributedString alloc] initWithString:@""];
-  XCTAssertEqualObjects(textField.attributedText.string, @"");
-  XCTAssertEqual(delegate.changeCount, 0);
-
-  textField.attributedText = [[NSAttributedString alloc] initWithString:@"value"];
-  textField.attributedText = nil;
-  XCTAssertEqualObjects(textField.attributedText.string, @"");
-  XCTAssertEqual(delegate.changeCount, 0);
-}
-
-- (void)testSecureTextEntryToggleDoesNotDeliverChange
-{
-  RCTUITextField *textField = [RCTUITextField new];
-  RCTTextInputDelegateStub *delegate = [RCTTextInputDelegateStub new];
-  textField.textInputDelegate = delegate;
-  textField.attributedText = [[NSAttributedString alloc] initWithString:@"secret"];
-
-  textField.secureTextEntry = YES;
-  textField.secureTextEntry = NO;
-
-  XCTAssertEqualObjects(textField.attributedText.string, @"secret");
-  XCTAssertEqual(delegate.changeCount, 0);
 }
 
 @end
