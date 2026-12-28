@@ -62,29 +62,29 @@ class FabricUIManagerPausedMountTest {
   private val dispatcher: MountItemDispatcher
     get() = ReflectionHelpers.getField(underTest, "mMountItemDispatcher")
 
+  private val frameCallback: GuardedFrameCallback
+    get() = ReflectionHelpers.getField(underTest, "mDispatchUIFrameCallback")
+
   @Before
   fun setup() {
     ReactNativeFeatureFlagsForTests.setUp()
     reactContext = ReactTestHelper.createTestReactApplicationContext()
-    underTest =
-        FabricUIManager(
-            reactContext,
-            ViewManagerRegistry(emptyList()),
-            FakeBatchEventDispatchedListener(),
-        )
     originalChoreographer = ReactChoreographer.overrideInstanceForTest(mock())
-    underTest.onHostResume()
   }
 
   @After
   fun tearDown() {
-    underTest.onHostPause()
+    if (::underTest.isInitialized) {
+      underTest.onHostPause()
+      shadowOf(Looper.getMainLooper()).idle()
+    }
     originalChoreographer?.let { ReactChoreographer.overrideInstanceForTest(it) }
     ReactNativeFeatureFlags.dangerouslyReset()
   }
 
   @Test
   fun pausedHost_repeatedMountItems_areAppliedWithoutAccumulating() {
+    startUiManager()
     underTest.onHostPause()
 
     val executed = mutableListOf<Int>()
@@ -100,6 +100,7 @@ class FabricUIManagerPausedMountTest {
 
   @Test
   fun pausedHost_finalMountItem_isVisibleAfterResume() {
+    startUiManager()
     underTest.onHostPause()
 
     val executed = mutableListOf<String>()
@@ -114,8 +115,6 @@ class FabricUIManagerPausedMountTest {
 
     underTest.onHostResume()
     runOnBackgroundThread { dispatcher.addMountItem(recordingMountItem("after-resume", executed)) }
-    val frameCallback: GuardedFrameCallback =
-        ReflectionHelpers.getField(underTest, "mDispatchUIFrameCallback")
     frameCallback.doFrame(System.nanoTime())
 
     assertThat(executed).containsExactly("tick-1", "tick-2", "tick-final", "after-resume")
@@ -123,8 +122,44 @@ class FabricUIManagerPausedMountTest {
   }
 
   @Test
-  fun pausedHost_pullModel_repeatedTransactions_arePulledWithoutAccumulating() {
+  fun pausedHost_uiThreadMountItem_isAppliedAsynchronously() {
+    startUiManager()
     underTest.onHostPause()
+    shadowOf(Looper.getMainLooper()).idle()
+
+    val executed = mutableListOf<String>()
+    dispatcher.addMountItem(recordingMountItem("ui-thread", executed))
+
+    assertThat(executed).isEmpty()
+
+    shadowOf(Looper.getMainLooper()).idle()
+
+    assertThat(executed).containsExactly("ui-thread")
+    assertThat(dispatcher.hasPendingItems()).isFalse()
+  }
+
+  @Test
+  fun pausedHost_mountException_isHandledWithoutCrashing() {
+    startUiManager()
+    underTest.onHostPause()
+    shadowOf(Looper.getMainLooper()).idle()
+
+    dispatcher.addMountItem(
+        object : MountItem {
+          override fun execute(mountingManager: MountingManager) {
+            throw RuntimeException("mount failed while paused")
+          }
+
+          override fun getSurfaceId(): Int = 1
+        },
+    )
+    shadowOf(Looper.getMainLooper()).idle()
+
+    assertThat(ReflectionHelpers.getField<Boolean>(frameCallback, "mIsMountingEnabled")).isFalse()
+  }
+
+  @Test
+  fun pausedHost_pullModel_repeatedTransactions_arePulledWithoutAccumulating() {
     ReactNativeFeatureFlags.dangerouslyReset()
     ReactNativeFeatureFlagsForTests.setUp()
     ReactNativeFeatureFlags.override(
@@ -132,13 +167,7 @@ class FabricUIManagerPausedMountTest {
           override fun enableMountingCoordinatorPullModelAndroid(): Boolean = true
         },
     )
-    underTest =
-        FabricUIManager(
-            reactContext,
-            ViewManagerRegistry(emptyList()),
-            FakeBatchEventDispatchedListener(),
-        )
-    underTest.onHostResume()
+    startUiManager()
 
     val binding = FabricUIManagerBinding()
     val shadowBinding: ShadowFabricUIManagerBinding = Shadow.extract(binding)
@@ -175,6 +204,16 @@ class FabricUIManagerPausedMountTest {
     shadowOf(Looper.getMainLooper()).idle()
 
     assertThat(mountedRevisions.last()).isEqualTo(commitCount + 1)
+  }
+
+  private fun startUiManager() {
+    underTest =
+        FabricUIManager(
+            reactContext,
+            ViewManagerRegistry(emptyList()),
+            FakeBatchEventDispatchedListener(),
+        )
+    underTest.onHostResume()
   }
 
   private fun runOnBackgroundThread(block: () -> Unit) {
