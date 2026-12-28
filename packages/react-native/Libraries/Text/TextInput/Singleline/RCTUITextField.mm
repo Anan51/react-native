@@ -14,7 +14,6 @@
 @interface RCTBackedTextFieldDelegateAdapter (PendingTextInputEdit)
 - (void)invalidatePendingTextInputEdit;
 - (void)schedulePendingTextInputEditWithRange:(NSRange)range replacementText:(NSString *)replacementText;
-- (void)textFieldDidChange;
 @end
 
 #if TARGET_OS_IOS && !TARGET_OS_MACCATALYST && __IPHONE_OS_VERSION_MAX_ALLOWED >= 180400

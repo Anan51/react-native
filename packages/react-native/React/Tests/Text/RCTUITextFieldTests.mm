@@ -5,68 +5,15 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-#import <React/RCTBackedTextInputDelegate.h>
 #import <React/RCTUITextField.h>
 #import <XCTest/XCTest.h>
+
+#import "RCTTextInputDelegateStub.h"
 
 static NSParagraphStyle *RCTPlaceholderParagraphStyle(RCTUITextField *textField)
 {
   return [textField.attributedPlaceholder attribute:NSParagraphStyleAttributeName atIndex:0 effectiveRange:NULL];
 }
-
-@interface RCTUITextFieldChangeDelegateStub : NSObject <RCTBackedTextInputDelegate>
-@property (nonatomic, assign) NSInteger changeCount;
-@end
-
-@implementation RCTUITextFieldChangeDelegateStub
-
-- (BOOL)textInputShouldBeginEditing
-{
-  return YES;
-}
-
-- (void)textInputDidBeginEditing
-{
-}
-
-- (BOOL)textInputShouldEndEditing
-{
-  return YES;
-}
-
-- (void)textInputDidEndEditing
-{
-}
-
-- (BOOL)textInputShouldReturn
-{
-  return NO;
-}
-
-- (void)textInputDidReturn
-{
-}
-
-- (BOOL)textInputShouldSubmitOnReturn
-{
-  return NO;
-}
-
-- (NSString *)textInputShouldChangeText:(NSString *)text inRange:(NSRange)range
-{
-  return text;
-}
-
-- (void)textInputDidChange
-{
-  self.changeCount++;
-}
-
-- (void)textInputDidChangeSelection
-{
-}
-
-@end
 
 @interface RCTUITextFieldTests : XCTestCase
 @end
@@ -112,7 +59,7 @@ static NSParagraphStyle *RCTPlaceholderParagraphStyle(RCTUITextField *textField)
 - (void)testClearingTextViaSetTextDeliversChange
 {
   RCTUITextField *textField = [RCTUITextField new];
-  RCTUITextFieldChangeDelegateStub *delegate = [RCTUITextFieldChangeDelegateStub new];
+  RCTTextInputDelegateStub *delegate = [RCTTextInputDelegateStub new];
   textField.textInputDelegate = delegate;
   textField.attributedText = [[NSAttributedString alloc] initWithString:@"StrongPassword1!"];
 
@@ -128,7 +75,7 @@ static NSParagraphStyle *RCTPlaceholderParagraphStyle(RCTUITextField *textField)
 - (void)testClearingTextViaSetTextNilDeliversChange
 {
   RCTUITextField *textField = [RCTUITextField new];
-  RCTUITextFieldChangeDelegateStub *delegate = [RCTUITextFieldChangeDelegateStub new];
+  RCTTextInputDelegateStub *delegate = [RCTTextInputDelegateStub new];
   textField.textInputDelegate = delegate;
   textField.attributedText = [[NSAttributedString alloc] initWithString:@"StrongPassword1!"];
 
@@ -141,7 +88,7 @@ static NSParagraphStyle *RCTPlaceholderParagraphStyle(RCTUITextField *textField)
 - (void)testClearingAlreadyEmptyFieldDoesNotDeliverChange
 {
   RCTUITextField *textField = [RCTUITextField new];
-  RCTUITextFieldChangeDelegateStub *delegate = [RCTUITextFieldChangeDelegateStub new];
+  RCTTextInputDelegateStub *delegate = [RCTTextInputDelegateStub new];
   textField.textInputDelegate = delegate;
 
   [(UITextField *)textField setText:@""];
@@ -152,7 +99,7 @@ static NSParagraphStyle *RCTPlaceholderParagraphStyle(RCTUITextField *textField)
 - (void)testProgrammaticAttributedTextUpdatesDoNotDeliverChange
 {
   RCTUITextField *textField = [RCTUITextField new];
-  RCTUITextFieldChangeDelegateStub *delegate = [RCTUITextFieldChangeDelegateStub new];
+  RCTTextInputDelegateStub *delegate = [RCTTextInputDelegateStub new];
   textField.textInputDelegate = delegate;
 
   textField.attributedText = [[NSAttributedString alloc] initWithString:@"value"];
@@ -174,7 +121,7 @@ static NSParagraphStyle *RCTPlaceholderParagraphStyle(RCTUITextField *textField)
 - (void)testSecureTextEntryToggleDoesNotDeliverChange
 {
   RCTUITextField *textField = [RCTUITextField new];
-  RCTUITextFieldChangeDelegateStub *delegate = [RCTUITextFieldChangeDelegateStub new];
+  RCTTextInputDelegateStub *delegate = [RCTTextInputDelegateStub new];
   textField.textInputDelegate = delegate;
   textField.attributedText = [[NSAttributedString alloc] initWithString:@"secret"];
 

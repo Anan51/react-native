@@ -5,10 +5,11 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-#import <React/RCTBackedTextInputDelegate.h>
 #import <React/RCTUITextField.h>
 #import <React/RCTUITextView.h>
 #import <XCTest/XCTest.h>
+
+#import "RCTTextInputDelegateStub.h"
 
 #import <react/featureflags/ReactNativeFeatureFlags.h>
 #import <react/featureflags/ReactNativeFeatureFlagsDefaults.h>
@@ -24,67 +25,6 @@ class DeferredTextInputFeatureFlags : public facebook::react::ReactNativeFeature
 };
 
 } // namespace
-
-@interface RCTTextInputDelegateStub : NSObject <RCTBackedTextInputDelegate>
-
-@property (nonatomic, copy) NSString *replacementText;
-@property (nonatomic, assign) NSInteger shouldChangeCount;
-@property (nonatomic, assign) NSInteger changeCount;
-@property (nonatomic, assign) NSInteger selectionChangeCount;
-
-@end
-
-@implementation RCTTextInputDelegateStub
-
-- (BOOL)textInputShouldBeginEditing
-{
-  return YES;
-}
-
-- (void)textInputDidBeginEditing
-{
-}
-
-- (BOOL)textInputShouldEndEditing
-{
-  return YES;
-}
-
-- (void)textInputDidEndEditing
-{
-}
-
-- (BOOL)textInputShouldReturn
-{
-  return NO;
-}
-
-- (void)textInputDidReturn
-{
-}
-
-- (BOOL)textInputShouldSubmitOnReturn
-{
-  return NO;
-}
-
-- (NSString *)textInputShouldChangeText:(NSString *)text inRange:(NSRange)range
-{
-  self.shouldChangeCount++;
-  return self.replacementText;
-}
-
-- (void)textInputDidChange
-{
-  self.changeCount++;
-}
-
-- (void)textInputDidChangeSelection
-{
-  self.selectionChangeCount++;
-}
-
-@end
 
 @interface RCTUITextField (PendingTextInputEdit)
 - (void)rct_invalidatePendingTextInputEdit;
