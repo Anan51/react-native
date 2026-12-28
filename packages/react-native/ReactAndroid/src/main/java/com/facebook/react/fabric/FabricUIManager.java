@@ -1736,8 +1736,16 @@ public class FabricUIManager
 
     @Override
     public void onItemsQueued() {
+      // While paused, Choreographer frames are stopped, so drain on the UI thread instead of
+      // letting mount items accumulate until resume.
+      if (mDispatchUIFrameCallback.isPaused()) {
+        mDispatchUIFrameCallback.schedulePausedMountDrain();
+        return;
+      }
       // Items may be queued from any thread while the DISPATCH_UI frame callback is idle.
-      mDispatchUIFrameCallback.schedule();
+      if (ReactNativeFeatureFlags.disableIdleMountItemFrameCallbackRearmAndroid()) {
+        mDispatchUIFrameCallback.schedule();
+      }
     }
   }
 
@@ -1768,7 +1776,9 @@ public class FabricUIManager
     private volatile boolean mShouldSchedule = false;
 
     private final AtomicBoolean mScheduleTaskPending = new AtomicBoolean(false);
+    private final AtomicBoolean mPausedDrainPending = new AtomicBoolean(false);
     private volatile boolean mIsScheduled = false;
+    private volatile boolean mPaused = false;
 
     private DispatchUIFrameCallback(ReactContext reactContext) {
       super(reactContext);
@@ -1799,9 +1809,14 @@ public class FabricUIManager
           .postFrameCallback(ReactChoreographer.CallbackType.DISPATCH_UI, this);
     }
 
+    boolean isPaused() {
+      return mPaused;
+    }
+
     @UiThread
     @ThreadConfined(UI)
     void resume() {
+      mPaused = false;
       mShouldSchedule = true;
       schedule();
     }
@@ -1813,6 +1828,72 @@ public class FabricUIManager
           .removeFrameCallback(ReactChoreographer.CallbackType.DISPATCH_UI, this);
       mShouldSchedule = false;
       mIsScheduled = false;
+      mPaused = true;
+      // Apply anything already queued so a pause cannot leave an unbounded backlog.
+      drainMountItemsWhilePaused();
+    }
+
+    /**
+     * Choreographer does not deliver frames while the host is paused, so mount items queued from a
+     * background thread would otherwise sit until resume. Drain them on the UI thread instead.
+     */
+    @AnyThread
+    void schedulePausedMountDrain() {
+      if (!mPaused || mDestroyed || !mIsMountingEnabled) {
+        return;
+      }
+
+      if (!UiThreadUtil.isOnUiThread()) {
+        if (mPausedDrainPending.compareAndSet(false, true)) {
+          UiThreadUtil.runOnUiThread(
+              () -> {
+                try {
+                  drainMountItemsWhilePaused();
+                } finally {
+                  mPausedDrainPending.set(false);
+                  // A commit may have queued more items while this drain was running.
+                  if (mPaused && mMountItemDispatcher.hasPendingItems()) {
+                    schedulePausedMountDrain();
+                  }
+                }
+              });
+        }
+        return;
+      }
+
+      drainMountItemsWhilePaused();
+    }
+
+    @UiThread
+    @ThreadConfined(UI)
+    private void drainMountItemsWhilePaused() {
+      if (!mPaused || !mIsMountingEnabled || mDestroyed) {
+        return;
+      }
+
+      if (ReactNativeFeatureFlags.enableFabricCommitBranchingMergeOnMainThread()) {
+        FabricUIManagerBinding binding = mBinding;
+        if (binding != null) {
+          Integer mergeSurfaceId;
+          while ((mergeSurfaceId = mPendingReactRevisionMerges.poll()) != null) {
+            binding.mergeReactRevision(mergeSurfaceId);
+          }
+        }
+      }
+
+      FabricUIManagerBinding binding = mBinding;
+      if (binding != null) {
+        binding.drainPreallocateViewsQueue();
+      }
+
+      try {
+        mMountItemDispatcher.dispatchPreMountItems(System.nanoTime());
+        mMountItemDispatcher.tryDispatchMountItems();
+      } catch (Exception ex) {
+        FLog.e(TAG, "Exception thrown when draining mount items while paused", ex);
+        mIsMountingEnabled = false;
+        throw ex;
+      }
     }
 
     @Override
