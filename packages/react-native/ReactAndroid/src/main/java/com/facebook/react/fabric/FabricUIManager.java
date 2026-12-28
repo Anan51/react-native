@@ -1227,6 +1227,10 @@ public class FabricUIManager
       }
     } else {
       mPendingReactRevisionMerges.add(surfaceId);
+      // While paused, schedule() drains on the UI thread instead of waiting for a frame.
+      if (mDispatchUIFrameCallback.isPaused()) {
+        mDispatchUIFrameCallback.schedule();
+      }
     }
   }
 
@@ -1736,8 +1740,12 @@ public class FabricUIManager
 
     @Override
     public void onItemsQueued() {
-      // Items may be queued from any thread while the DISPATCH_UI frame callback is idle.
-      mDispatchUIFrameCallback.schedule();
+      // While paused, schedule() drains on the UI thread. While resumed, only re-arm if the idle
+      // frame-callback flag is on.
+      if (mDispatchUIFrameCallback.isPaused()
+          || ReactNativeFeatureFlags.disableIdleMountItemFrameCallbackRearmAndroid()) {
+        mDispatchUIFrameCallback.schedule();
+      }
     }
   }
 
@@ -1768,7 +1776,9 @@ public class FabricUIManager
     private volatile boolean mShouldSchedule = false;
 
     private final AtomicBoolean mScheduleTaskPending = new AtomicBoolean(false);
+    private final AtomicBoolean mPausedDrainPending = new AtomicBoolean(false);
     private volatile boolean mIsScheduled = false;
+    private volatile boolean mPaused = false;
 
     private DispatchUIFrameCallback(ReactContext reactContext) {
       super(reactContext);
@@ -1776,6 +1786,13 @@ public class FabricUIManager
 
     @AnyThread
     void schedule() {
+      // Choreographer does not deliver frames while the host is paused. Callers that only
+      // re-arm DISPATCH_UI, such as the surface-attach executor, still need their work drained.
+      if (mPaused) {
+        schedulePausedMountDrain();
+        return;
+      }
+
       if (mIsScheduled || !mShouldSchedule) {
         return;
       }
@@ -1799,9 +1816,14 @@ public class FabricUIManager
           .postFrameCallback(ReactChoreographer.CallbackType.DISPATCH_UI, this);
     }
 
+    boolean isPaused() {
+      return mPaused;
+    }
+
     @UiThread
     @ThreadConfined(UI)
     void resume() {
+      mPaused = false;
       mShouldSchedule = true;
       schedule();
     }
@@ -1813,6 +1835,57 @@ public class FabricUIManager
           .removeFrameCallback(ReactChoreographer.CallbackType.DISPATCH_UI, this);
       mShouldSchedule = false;
       mIsScheduled = false;
+      mPaused = true;
+      // Apply anything already queued so a pause cannot leave an unbounded backlog.
+      schedulePausedMountDrain();
+    }
+
+    /**
+     * Choreographer does not deliver frames while the host is paused, so mount items queued from a
+     * background thread would otherwise sit until resume. Always post the drain asynchronously and
+     * coalesce it: {@link UiThreadUtil#runOnUiThread(Runnable)} uses {@code Handler.postDelayed},
+     * so it does not run inline even when the caller is already on the UI thread.
+     */
+    @AnyThread
+    void schedulePausedMountDrain() {
+      if (!mPaused || mDestroyed || !mIsMountingEnabled) {
+        return;
+      }
+
+      if (mPausedDrainPending.compareAndSet(false, true)) {
+        UiThreadUtil.runOnUiThread(
+            new GuardedRunnable(mReactApplicationContext) {
+              @Override
+              public void runGuarded() {
+                try {
+                  drainMountItemsWhilePaused();
+                } finally {
+                  mPausedDrainPending.set(false);
+                  // A commit may have queued more work while this drain was running.
+                  if (mPaused && hasPausedWorkPending()) {
+                    schedulePausedMountDrain();
+                  }
+                }
+              }
+            });
+      }
+    }
+
+    private boolean hasPausedWorkPending() {
+      boolean mergesPending =
+          ReactNativeFeatureFlags.enableFabricCommitBranchingMergeOnMainThread()
+              && mBinding != null
+              && !mPendingReactRevisionMerges.isEmpty();
+      return mMountItemDispatcher.hasPendingItems() || mergesPending;
+    }
+
+    @UiThread
+    @ThreadConfined(UI)
+    private void drainMountItemsWhilePaused() {
+      if (!mPaused) {
+        return;
+      }
+      dispatchMountItemsOnUiThread(System.nanoTime(), false);
     }
 
     @Override
@@ -1820,7 +1893,16 @@ public class FabricUIManager
     @ThreadConfined(UI)
     public void doFrameGuarded(long frameTimeNanos) {
       mIsScheduled = false;
+      dispatchMountItemsOnUiThread(frameTimeNanos, true);
+    }
 
+    /**
+     * Shared mount dispatch used by the frame callback and by the paused drain. Animations stay on
+     * the frame path so a paused host does not keep ticking C++ or shared-backend animations.
+     */
+    @UiThread
+    @ThreadConfined(UI)
+    private void dispatchMountItemsOnUiThread(long frameTimeNanos, boolean driveAnimations) {
       if (!mIsMountingEnabled) {
         FLog.w(TAG, "Not flushing pending UI operations: exception was previously thrown");
         return;
@@ -1846,8 +1928,10 @@ public class FabricUIManager
       // Read mBinding once: invalidate() can null it from the ReactHost thread mid-frame.
       FabricUIManagerBinding binding = mBinding;
       if (binding != null) {
-        // Drive any animations from C++.
-        binding.driveCxxAnimations();
+        if (driveAnimations) {
+          // Drive any animations from C++.
+          binding.driveCxxAnimations();
+        }
         binding.drainPreallocateViewsQueue();
       }
 
@@ -1860,16 +1944,25 @@ public class FabricUIManager
         mMountItemDispatcher.dispatchPreMountItems(frameTimeNanos);
         mMountItemDispatcher.tryDispatchMountItems();
       } catch (Exception ex) {
-        FLog.e(TAG, "Exception thrown when executing UIFrameGuarded", ex);
+        FLog.e(
+            TAG,
+            driveAnimations
+                ? "Exception thrown when executing UIFrameGuarded"
+                : "Exception thrown when draining mount items while paused",
+            ex);
         mIsMountingEnabled = false;
         throw ex;
       } finally {
-        // C++ Native Animated drives animations from this callback every frame
-        // (driveCxxAnimations above), so keep the Choreographer armed.
-        schedule();
+        if (driveAnimations) {
+          // C++ Native Animated drives animations from this callback every frame
+          // (driveCxxAnimations above), so keep the Choreographer armed.
+          schedule();
+        }
       }
 
-      if (ReactNativeFeatureFlags.useSharedAnimatedBackend() && mBinding != null) {
+      if (driveAnimations
+          && ReactNativeFeatureFlags.useSharedAnimatedBackend()
+          && mBinding != null) {
         mBinding.driveAnimationBackend(frameTimeNanos);
       }
 

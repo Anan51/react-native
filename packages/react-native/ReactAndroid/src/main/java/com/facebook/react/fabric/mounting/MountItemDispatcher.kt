@@ -50,11 +50,9 @@ internal class MountItemDispatcher(
   fun hasSurfaceIdsToPull(): Boolean = surfaceIdsToPull.isNotEmpty()
 
   // Items can be queued from any thread while the DISPATCH_UI frame callback is disarmed at
-  // idle (see FabricUIManager's doFrameGuarded); the listener re-arms it.
+  // idle, or while the host is paused. The listener re-arms the callback or drains the queue.
   private fun notifyItemsQueued() {
-    if (ReactNativeFeatureFlags.disableIdleMountItemFrameCallbackRearmAndroid()) {
-      itemDispatchListener.onItemsQueued()
-    }
+    itemDispatchListener.onItemsQueued()
   }
 
   private var inDispatch: Boolean = false
