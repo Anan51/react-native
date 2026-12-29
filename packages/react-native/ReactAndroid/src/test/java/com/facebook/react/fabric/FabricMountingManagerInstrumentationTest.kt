@@ -542,6 +542,51 @@ class FabricMountingManagerInstrumentationTest {
     assertThat(helper.isTagAllocated(surfaceId, 42)).isTrue()
   }
 
+  /**
+   * `display: 'contents'` sets ForceFlattenView, so the differ never creates a native view for the
+   * node. Preallocating one would leak it: the family is marked mounted at commit, and
+   * destroyUnmountedShadowNode then leaves it.
+   */
+  @Test
+  fun native_drainPreallocationQueue_skipsDisplayContentsFormsView() {
+    val helper = createTestHelper()
+    helper.startSurface(surfaceId)
+    helper.queueDisplayContentsPreallocation(surfaceId, 42)
+
+    helper.drainPreallocationQueue()
+
+    assertThat(helper.isTagAllocated(surfaceId, 42)).isFalse()
+  }
+
+  /**
+   * After a contents view's committed family is destroyed, no native view remains. This is the leak
+   * in #61331 with the default push model.
+   */
+  @Test
+  fun native_destroyCommittedView_displayContents_doesNotKeepPreallocatedView() {
+    val helper = createTestHelper()
+    helper.startSurface(surfaceId)
+    helper.queueDisplayContentsPreallocation(surfaceId, 42)
+    helper.drainPreallocationQueue()
+
+    helper.destroyCommittedView(surfaceId, 42)
+
+    assertThat(helper.isTagAllocated(surfaceId, 42)).isFalse()
+  }
+
+  @Test
+  fun native_destroyCommittedView_pullModel_displayContents_doesNotKeepPreallocatedView() {
+    enablePullModel()
+    val helper = createTestHelper()
+    helper.startSurface(surfaceId)
+    helper.queueDisplayContentsPreallocation(surfaceId, 42)
+    helper.drainPreallocationQueue()
+
+    helper.destroyCommittedView(surfaceId, 42)
+
+    assertThat(helper.isTagAllocated(surfaceId, 42)).isFalse()
+  }
+
   /** Without the pull model, a committed family does not destroy its view. */
   @Test
   fun native_destroyCommittedView_keepsPreallocatedView() {
