@@ -548,10 +548,12 @@ class FabricMountingManagerInstrumentationTest {
     val helper = createTestHelper()
     helper.startSurface(surfaceId)
     helper.queueDisplayContentsPreallocation(surfaceId, 42)
+    helper.queuePreallocation(surfaceId, 43)
 
     helper.drainPreallocationQueue()
 
     assertThat(helper.isTagAllocated(surfaceId, 42)).isFalse()
+    assertThat(helper.isTagAllocated(surfaceId, 43)).isTrue()
   }
 
   /** Without the pull model, a committed family does not destroy its view. */
