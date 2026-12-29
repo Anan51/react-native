@@ -542,6 +542,18 @@ class FabricMountingManagerInstrumentationTest {
     assertThat(helper.isTagAllocated(surfaceId, 42)).isTrue()
   }
 
+  /** A display:contents FormsView is never preallocated. */
+  @Test
+  fun native_drainPreallocationQueue_skipsDisplayContentsFormsView() {
+    val helper = createTestHelper()
+    helper.startSurface(surfaceId)
+    helper.queueDisplayContentsPreallocation(surfaceId, 42)
+
+    helper.drainPreallocationQueue()
+
+    assertThat(helper.isTagAllocated(surfaceId, 42)).isFalse()
+  }
+
   /** Without the pull model, a committed family does not destroy its view. */
   @Test
   fun native_destroyCommittedView_keepsPreallocatedView() {

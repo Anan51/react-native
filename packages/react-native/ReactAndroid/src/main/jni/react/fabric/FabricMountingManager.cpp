@@ -1232,7 +1232,8 @@ void FabricMountingManager::destroyUnmountedShadowNode(
 
 void FabricMountingManager::maybePreallocateShadowNode(
     const ShadowNode& shadowNode) {
-  if (!shadowNode.getTraits().check(ShadowNodeTraits::Trait::FormsView)) {
+  if (!shadowNode.getTraits().check(ShadowNodeTraits::Trait::FormsView) ||
+      shadowNode.getTraits().check(ShadowNodeTraits::Trait::ForceFlattenView)) {
     return;
   }
 

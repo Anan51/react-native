@@ -33,6 +33,7 @@ class FabricMountingManagerTestHelper : public jni::HybridClass<FabricMountingMa
   void stopSurface(jint surfaceId);
   void preallocateView(jint surfaceId, jint tag);
   void queuePreallocation(jint surfaceId, jint tag);
+  void queueDisplayContentsPreallocation(jint surfaceId, jint tag);
   void drainPreallocationQueue();
   void executeCreateMutation(jint surfaceId, jint tag);
   void executeDeleteMutation(jint surfaceId, jint tag);
