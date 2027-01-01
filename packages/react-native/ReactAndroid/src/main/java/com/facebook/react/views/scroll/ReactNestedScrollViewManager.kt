@@ -4,7 +4,7 @@
  * This source code is licensed under the MIT license found in the
  * LICENSE file in the root directory of this source tree.
  *
- * @generated SignedSource<<acbc1716191446a5c496c66dfa368b52>>
+ * @generated SignedSource<<b849937edfd08e8163973a0ee4152d45>>
  */
 
 /**
@@ -34,6 +34,7 @@ import com.facebook.react.uimanager.LengthPercentageType
 import com.facebook.react.uimanager.PixelUtil.dpToPx
 import com.facebook.react.uimanager.PixelUtil.getDisplayMetricDensity
 import com.facebook.react.uimanager.PointerEvents.Companion.parsePointerEvents
+import com.facebook.react.uimanager.ReactAxOrderHelper
 import com.facebook.react.uimanager.ReactClippingViewGroupHelper
 import com.facebook.react.uimanager.ReactStylesDiffMap
 import com.facebook.react.uimanager.StateWrapper
@@ -94,7 +95,7 @@ constructor(private val fpsListener: FpsListener? = null) :
 
     // Set focusable to match whether scroll is enabled. This improves keyboarding
     // experience by not making scrollview a tab stop when you cannot interact with it.
-    view.isFocusable = value
+    ReactAxOrderHelper.setFocusable(view, value)
   }
 
   @ReactProp(name = "showsVerticalScrollIndicator", defaultBoolean = true)

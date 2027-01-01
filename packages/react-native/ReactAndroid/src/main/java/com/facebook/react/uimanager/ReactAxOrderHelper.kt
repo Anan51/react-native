@@ -32,6 +32,7 @@ public object ReactAxOrderHelper {
     val originalFocusability = view.getTag(R.id.original_focusability) as Boolean?
     if (originalFocusability != null) {
       view.isFocusable = originalFocusability
+      view.setTag(R.id.original_focusability, null)
     }
 
     val axOrderParent = view.getTag(R.id.accessibility_order_parent) as View?
@@ -60,6 +61,7 @@ public object ReactAxOrderHelper {
     val originalFocusability = view.getTag(R.id.original_focusability) as Boolean?
     if (originalFocusability != null) {
       view.isFocusable = originalFocusability
+      view.setTag(R.id.original_focusability, null)
     }
 
     if (view is ViewGroup) {
@@ -67,6 +69,20 @@ public object ReactAxOrderHelper {
         restoreFocusability(view.getChildAt(i))
       }
     }
+  }
+
+  /**
+   * Applies a focusability change from view props.
+   *
+   * When an accessibility order currently holds the view, the live focusability stays disabled and
+   * the new value is stored for [restoreFocusability] and [cleanUpAxOrder].
+   */
+  internal fun setFocusable(view: View, focusable: Boolean) {
+    if (view.getTag(R.id.original_focusability) != null) {
+      view.setTag(R.id.original_focusability, focusable)
+      return
+    }
+    view.isFocusable = focusable
   }
 
   /**

@@ -18,6 +18,7 @@ import com.facebook.react.common.ReactConstants
 import com.facebook.react.common.annotations.UnstableReactNativeAPI
 import com.facebook.react.common.mapbuffer.MapBuffer
 import com.facebook.react.module.annotations.ReactModule
+import com.facebook.react.uimanager.ReactAxOrderHelper
 import com.facebook.react.uimanager.SimpleViewManager
 import com.facebook.react.uimanager.ThemedReactContext
 import com.facebook.react.uimanager.UIManagerHelper
@@ -86,7 +87,7 @@ public constructor(
 
   @ReactProp(name = "accessible")
   public fun setAccessible(view: ReactVitoImageView, accessible: Boolean) {
-    view.isFocusable = accessible
+    ReactAxOrderHelper.setFocusable(view, accessible)
   }
 
   // In JS this is Image.props.source

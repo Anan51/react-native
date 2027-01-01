@@ -21,6 +21,7 @@ import com.facebook.react.uimanager.IViewGroupManager
 import com.facebook.react.uimanager.LayoutShadowNode
 import com.facebook.react.uimanager.LengthPercentage
 import com.facebook.react.uimanager.PointerEvents
+import com.facebook.react.uimanager.ReactAxOrderHelper
 import com.facebook.react.uimanager.ReactStylesDiffMap
 import com.facebook.react.uimanager.ReferenceStateWrapper
 import com.facebook.react.uimanager.StateWrapper
@@ -108,7 +109,7 @@ internal class PreparedLayoutTextViewManager :
 
   @ReactProp(name = "accessible")
   fun setAccessible(view: PreparedLayoutTextView, accessible: Boolean) {
-    view.isFocusable = accessible
+    ReactAxOrderHelper.setFocusable(view, accessible)
   }
 
   @ReactProp(name = "selectable", defaultBoolean = false)
