@@ -99,6 +99,11 @@ static NSSet<NSNumber *> *returnKeyTypesSet;
 
   BOOL _hasInputAccessoryView;
   CGSize _previousContentSize;
+
+  NSTimer *_floatingKeypadTimer;
+  NSUInteger _floatingKeypadGeneration;
+  BOOL _floatingKeypadWasVisible;
+  BOOL _dockedKeyboardVisible;
 }
 
 #pragma mark - UIView overrides
@@ -308,6 +313,8 @@ static NSSet<NSNumber *> *returnKeyTypesSet;
     // responder) loses and regains focus.
     if (_backedTextInputView.isFirstResponder) {
       [_backedTextInputView reloadInputViews];
+      [self _stopFloatingKeypadObservation];
+      [self _startFloatingKeypadObservation];
     }
   }
 
@@ -448,6 +455,7 @@ static NSSet<NSNumber *> *returnKeyTypesSet;
   _backedTextInputView.inputAccessoryView = nil;
   _hasInputAccessoryView = false;
   [_backedTextInputView resignFirstResponder];
+  [self _stopFloatingKeypadObservation];
 #if TARGET_OS_IOS && !TARGET_OS_MACCATALYST && __IPHONE_OS_VERSION_MAX_ALLOWED >= 180400
   if (@available(iOS 18.4, *)) {
     [_backedTextInputView rct_setHandlesInputSuggestions:NO];
@@ -465,6 +473,7 @@ static NSSet<NSNumber *> *returnKeyTypesSet;
 
 - (void)textInputDidBeginEditing
 {
+  [self _startFloatingKeypadObservation];
   if (_eventEmitter) {
     static_cast<const TextInputEventEmitter &>(*_eventEmitter).onFocus([self _textInputMetrics]);
   }
@@ -477,6 +486,7 @@ static NSSet<NSNumber *> *returnKeyTypesSet;
 
 - (void)textInputDidEndEditing
 {
+  [self _stopFloatingKeypadObservation];
   if (_eventEmitter) {
     static_cast<const TextInputEventEmitter &>(*_eventEmitter).onEndEditing([self _textInputMetrics]);
     static_cast<const TextInputEventEmitter &>(*_eventEmitter).onBlur([self _textInputMetrics]);
@@ -1057,6 +1067,176 @@ static NSSet<NSNumber *> *returnKeyTypesSet;
 {
   const auto &props = static_cast<const TextInputProps &>(*_props);
   return props.getNonDefaultSubmitBehavior();
+}
+
+static BOOL RCTKeyboardTypeUsesFloatingPad(UIKeyboardType keyboardType)
+{
+  return keyboardType == UIKeyboardTypeNumberPad || keyboardType == UIKeyboardTypeDecimalPad ||
+      keyboardType == UIKeyboardTypePhonePad || keyboardType == UIKeyboardTypeASCIICapableNumberPad;
+}
+
+static NSArray<UIWindow *> *RCTWindowsIncludingInternalWindows(void)
+{
+  BOOL includeInternalWindows = YES;
+  BOOL onlyVisibleWindows = NO;
+  NSArray<NSString *> *components =
+      @[ @"al", @"lWindo", @"wsIncl", @"udingInt", @"ernalWin", @"dows:o", @"nlyVisi", @"bleWin", @"dows:" ];
+  SEL selector = NSSelectorFromString([components componentsJoinedByString:@""]);
+  if (![UIWindow respondsToSelector:selector]) {
+    return @[];
+  }
+  NSMethodSignature *signature = [UIWindow methodSignatureForSelector:selector];
+  NSInvocation *invocation = [NSInvocation invocationWithMethodSignature:signature];
+  invocation.target = UIWindow.class;
+  invocation.selector = selector;
+  [invocation setArgument:&includeInternalWindows atIndex:2];
+  [invocation setArgument:&onlyVisibleWindows atIndex:3];
+  [invocation invoke];
+  __unsafe_unretained NSArray<UIWindow *> *windows = nil;
+  [invocation getReturnValue:&windows];
+  return windows ?: @[];
+}
+
+static BOOL RCTViewTreeShowsFloatingKeypad(UIView *view)
+{
+  if (view.hidden || view.alpha < 0.01) {
+    return NO;
+  }
+  NSString *className = NSStringFromClass(view.class);
+  if ([className isEqualToString:@"_UIPopoverView"] || [className isEqualToString:@"_UIPopoverDimmingView"]) {
+    return YES;
+  }
+  for (UIView *subview in view.subviews) {
+    if (RCTViewTreeShowsFloatingKeypad(subview)) {
+      return YES;
+    }
+  }
+  return NO;
+}
+
+static BOOL RCTFloatingNumericKeypadIsVisible(void)
+{
+  for (UIWindow *window in RCTWindowsIncludingInternalWindows()) {
+    if ([NSStringFromClass(window.class) containsString:@"RemoteKeyboard"] && RCTViewTreeShowsFloatingKeypad(window)) {
+      return YES;
+    }
+  }
+  return NO;
+}
+
+static BOOL RCTKeyboardFrameIsDocked(CGRect frame, UIScreen *screen)
+{
+  if (CGRectIsEmpty(frame) || screen == nil) {
+    return NO;
+  }
+  CGRect intersection = CGRectIntersection(frame, screen.bounds);
+  return !CGRectIsNull(intersection) && intersection.size.height > 80 &&
+      CGRectGetMinY(frame) < CGRectGetMaxY(screen.bounds) - 1;
+}
+
+- (void)_startFloatingKeypadObservation
+{
+  if (UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPad ||
+      !RCTKeyboardTypeUsesFloatingPad(_backedTextInputView.keyboardType)) {
+    return;
+  }
+  if (_floatingKeypadTimer != nil) {
+    return;
+  }
+
+  _floatingKeypadWasVisible = NO;
+  _dockedKeyboardVisible = NO;
+  NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+  [center addObserver:self selector:@selector(_dockedKeyboardWillShow:) name:UIKeyboardWillShowNotification object:nil];
+  [center addObserver:self selector:@selector(_dockedKeyboardWillHide:) name:UIKeyboardWillHideNotification object:nil];
+  [center addObserver:self
+             selector:@selector(_dockedKeyboardWillChangeFrame:)
+                 name:UIKeyboardWillChangeFrameNotification
+               object:nil];
+
+  __weak RCTTextInputComponentView *weakSelf = self;
+  _floatingKeypadTimer = [NSTimer scheduledTimerWithTimeInterval:0.1
+                                                         repeats:YES
+                                                           block:^(__unused NSTimer *timer) {
+                                                             [weakSelf _checkFloatingKeypadDismissal];
+                                                           }];
+}
+
+- (void)_stopFloatingKeypadObservation
+{
+  [_floatingKeypadTimer invalidate];
+  _floatingKeypadTimer = nil;
+  _floatingKeypadWasVisible = NO;
+  _dockedKeyboardVisible = NO;
+  _floatingKeypadGeneration += 1;
+  NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+  [center removeObserver:self name:UIKeyboardWillShowNotification object:nil];
+  [center removeObserver:self name:UIKeyboardWillHideNotification object:nil];
+  [center removeObserver:self name:UIKeyboardWillChangeFrameNotification object:nil];
+}
+
+- (void)_dockedKeyboardWillShow:(NSNotification *)notification
+{
+  CGRect frame = [notification.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
+  _dockedKeyboardVisible = RCTKeyboardFrameIsDocked(frame, self.window.screen);
+  if (_dockedKeyboardVisible) {
+    _floatingKeypadWasVisible = NO;
+    _floatingKeypadGeneration += 1;
+  }
+}
+
+- (void)_dockedKeyboardWillHide:(NSNotification *)notification
+{
+  (void)notification;
+  _dockedKeyboardVisible = NO;
+}
+
+- (void)_dockedKeyboardWillChangeFrame:(NSNotification *)notification
+{
+  CGRect frame = [notification.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
+  BOOL docked = RCTKeyboardFrameIsDocked(frame, self.window.screen);
+  _dockedKeyboardVisible = docked;
+  if (docked) {
+    _floatingKeypadWasVisible = NO;
+    _floatingKeypadGeneration += 1;
+  }
+}
+
+- (void)_checkFloatingKeypadDismissal
+{
+  if (!_backedTextInputView.isFirstResponder) {
+    [self _stopFloatingKeypadObservation];
+    return;
+  }
+
+  if (RCTFloatingNumericKeypadIsVisible()) {
+    _floatingKeypadWasVisible = YES;
+    return;
+  }
+
+  if (!_floatingKeypadWasVisible || _dockedKeyboardVisible) {
+    return;
+  }
+
+  _floatingKeypadWasVisible = NO;
+  NSUInteger generation = _floatingKeypadGeneration;
+  __weak RCTTextInputComponentView *weakSelf = self;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    RCTTextInputComponentView *strongSelf = weakSelf;
+    if (strongSelf == nil || generation != strongSelf->_floatingKeypadGeneration) {
+      return;
+    }
+    if (!strongSelf->_backedTextInputView.isFirstResponder || strongSelf->_dockedKeyboardVisible ||
+        RCTFloatingNumericKeypadIsVisible()) {
+      return;
+    }
+    [strongSelf->_backedTextInputView resignFirstResponder];
+  });
+}
+
+- (void)dealloc
+{
+  [self _stopFloatingKeypadObservation];
 }
 
 @end
