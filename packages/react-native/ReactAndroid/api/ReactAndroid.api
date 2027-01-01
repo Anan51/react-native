@@ -3739,6 +3739,7 @@ public final class com/facebook/react/uimanager/ReactAxOrderHelper {
 	public static final fun cleanUpAxOrder (Landroid/view/View;)V
 	public final fun disableFocusForSubtree (Landroid/view/View;Ljava/util/List;)V
 	public static final fun restoreFocusability (Landroid/view/View;)V
+	public static final fun setFocusable (Landroid/view/View;Z)V
 }
 
 public abstract interface class com/facebook/react/uimanager/ReactClippingProhibitedView {

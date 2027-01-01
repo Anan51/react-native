@@ -100,7 +100,7 @@ public open class ReactViewManager : ReactClippingViewManager<ReactViewGroup>() 
 
   @ReactProp(name = "accessible")
   public open fun setAccessible(view: ReactViewGroup, accessible: Boolean) {
-    view.isFocusable = accessible
+    ReactAxOrderHelper.setFocusable(view, accessible)
   }
 
   override fun resetDisabledFromAccessibilityState(view: ReactViewGroup) {
@@ -454,7 +454,7 @@ public open class ReactViewManager : ReactClippingViewManager<ReactViewGroup>() 
 
       // Clickable elements are focusable. On API 26, this is taken care by setClickable.
       // Explicitly calling setFocusable here for backward compatibility.
-      view.isFocusable = true
+      ReactAxOrderHelper.setFocusable(view, true)
     } else {
       view.setOnClickListener(null)
       view.isClickable = false
