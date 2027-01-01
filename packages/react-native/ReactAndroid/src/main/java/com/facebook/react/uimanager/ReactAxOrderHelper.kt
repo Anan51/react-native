@@ -77,8 +77,7 @@ public object ReactAxOrderHelper {
    * When an accessibility order currently holds the view, the live focusability stays disabled and
    * the new value is stored for [restoreFocusability] and [cleanUpAxOrder].
    */
-  @JvmStatic
-  public fun setFocusable(view: View, focusable: Boolean) {
+  internal fun setFocusable(view: View, focusable: Boolean) {
     if (view.getTag(R.id.original_focusability) != null) {
       view.setTag(R.id.original_focusability, focusable)
       return
