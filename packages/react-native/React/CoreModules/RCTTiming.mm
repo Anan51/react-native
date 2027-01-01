@@ -135,11 +135,7 @@ static NSTimeInterval RCTMonotonicTime()
     }
   });
 
-  for (NSString *name in @[
-         UIApplicationWillResignActiveNotification,
-         UIApplicationDidEnterBackgroundNotification,
-         UIApplicationWillTerminateNotification
-       ]) {
+  for (NSString *name in @[ UIApplicationDidEnterBackgroundNotification, UIApplicationWillTerminateNotification ]) {
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(appDidMoveToBackground)
                                                  name:name
@@ -313,6 +309,9 @@ static NSTimeInterval RCTMonotonicTime()
 {
   @synchronized(self) {
     NSTimeInterval delay = MAX(sleepTarget - RCTMonotonicTime(), 0);
+    if (_inBackground) {
+      delay = MAX(delay, kFrameDuration);
+    }
     if ((_sleepTimer == nil) || !_sleepTimer.valid) {
       _sleepTimer = [NSTimer timerWithTimeInterval:delay
                                             target:[_RCTTimingProxy proxyWithTarget:self]
